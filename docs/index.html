@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Document intelligence</title>
+<style>body{background:#0a192f;color:#ccd6f6;font:14px/1.5 monospace;max-width:1050px;margin:24px auto;padding:0 16px}a{color:#64ffda}input,button{font:inherit;background:#112240;color:#ccd6f6;border:1px solid #233554;border-radius:4px;padding:5px}button{color:#64ffda;border-color:#64ffda;cursor:pointer}table{border-collapse:collapse;width:100%}td,th{border:1px solid #233554;padding:3px 8px;text-align:left;vertical-align:top}small{color:#8892b0}.cite{color:#8892b0}.err{color:#ff6b6b}.ans{background:#112240;border:1px solid #233554;border-radius:6px;padding:10px;margin-top:8px}</style>
+<a href="https://princ09.github.io/projects.html">&larr; Projects</a> · <a href="https://github.com/princ09/document-intelligence">Code</a>
+<h1>Document intelligence</h1>
+<p>Drop in a PDF (or load the built-in sample) and it is split into overlapping, page-tracked chunks; invoice-style fields are pulled out with patterns; and questions are answered extractively with BM25 retrieval, each answer citing the page and the exact source sentence. Everything runs in this page: PDF text extraction uses pdf.js from a CDN, the rest is plain JavaScript. Nothing is uploaded anywhere.</p>
+<p><input type="file" id="file" accept="application/pdf"> <button id="sample">Load sample invoice + policy</button> <small id="st"></small> <span id="err" class="err"></span></p>
+<div id="out" style="display:none">
+<p><small id="stats"></small></p>
+<h3>Extracted fields</h3><table id="fields"></table>
+<h3>Ask the document</h3>
+<p><input id="q" size="50" value="How long do I have to ask for a refund?"> <button id="ask">Ask</button></p>
+<div id="a"></div>
+<h3>Chunks <small>(page-aware, overlapping)</small></h3><table id="ch"></table>
+</div>
+<script type="module">
+import {chunkPages,BM25,extractFields,answer} from './engine.js';
+import {SAMPLE} from './sample.js';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+let bm25=null,chunks=[],pages=[];
+async function fromPdf(file){$('err').textContent='';$('st').textContent='loading pdf.js...';
+ try{
+  const pdfjs=await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.2.67/build/pdf.min.mjs');
+  pdfjs.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.2.67/build/pdf.worker.min.mjs';
+  $('st').textContent='reading PDF...';
+  const doc=await pdfjs.getDocument({data:await file.arrayBuffer()}).promise;
+  const out=[];
+  for(let p=1;p<=doc.numPages;p++){const pg=await doc.getPage(p);const tc=await pg.getTextContent();out.push({page:p,text:tc.items.map(i=>i.str).join(' ')})}
+  return out;
+ }catch(e){$('st').textContent='';$('err').textContent='PDF failed: '+e.message+' (needs internet for the pdf.js CDN; the sample works offline)';return null}}
+function load(pgs,name){pages=pgs;chunks=chunkPages(pages);bm25=new BM25(chunks);
+ $('stats').textContent=`${name}: ${pages.length} pages, ${chunks.length} chunks, ${pages.reduce((a,p)=>a+p.text.length,0)} characters`;
+ const f=extractFields(pages);
+ $('fields').innerHTML='<tr><th>field</th><th>value</th><th>page</th></tr>'+(f.length?f.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.value)}</td><td>${x.page}</td></tr>`).join(''):'<tr><td colspan="3"><small>no invoice-style fields found in this document</small></td></tr>');
+ $('ch').innerHTML='<tr><th>#</th><th>pages</th><th>text</th></tr>'+chunks.map(c=>`<tr><td>${c.id}</td><td>${c.pageStart}${c.pageEnd>c.pageStart?'-'+c.pageEnd:''}</td><td><small>${esc(c.text.slice(0,140))}${c.text.length>140?'...':''}</small></td></tr>`).join('');
+ $('out').style.display='block';$('st').textContent='';ask()}
+function ask(){if(!bm25)return;const r=answer($('q').value,bm25);
+ $('a').innerHTML=r.answer?`<div class="ans"><b>Answer:</b> ${esc(r.answer)}<br>${r.citations.map(c=>`<span class="cite">p.${c.page}: "${esc(c.snippet)}"</span>`).join('<br>')}</div>`
+ :`<div class="ans"><b>No answer in this document.</b>${r.citations.length?`<br><span class="cite">closest match (p.${r.citations[0].page}): "${esc(r.citations[0].snippet)}"</span>`:''}</div>`}
+$('sample').onclick=()=>{load(SAMPLE.map(p=>({...p})),'sample-invoice-policy.pdf')};
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;const p=await fromPdf(f);if(p)load(p,f.name)};
+$('ask').onclick=ask;$('q').onkeydown=e=>{if(e.key==='Enter')ask()};
+</script></html>

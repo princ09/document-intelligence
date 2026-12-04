@@ -1,0 +1,1 @@
+{"name":"document-intelligence","version":"1.0.0","type":"module","scripts":{"test":"node --test test/doc.test.js"},"license":"MIT","author":"Rajkumar Gupta"}
